@@ -160,6 +160,25 @@ export function newJobId(): string {
 export type AppConfigDoc = { _id: string; [field: string]: any };
 
 // GET /getAppConfig -> tất cả doc cấu hình
+// Mức dùng neuron Workers AI hôm nay (functions/neuronUsage -> Worker law-embed /v1/usage).
+export type NeuronUsage = {
+  day: string; // YYYY-MM-DD theo UTC
+  now: string; // ISO, giờ của Worker
+  resetAt: string; // ISO, 00:00 UTC hôm sau
+  freeLimit: number; // 10.000
+  totalNeurons: number | null; // null khi Analytics lỗi / chưa cấu hình
+  byModel: { model: string; neurons: number }[];
+  llmNeurons: number; // bộ đếm LLM riêng của Worker (KV)
+  embedNeurons?: number; // bộ đếm embedding riêng của Worker (KV, ước tính)
+  source?: "analytics" | "estimate"; // estimate = Analytics lỗi, dùng số tự đếm
+  cap: number; // trần neuron LLM/ngày
+  analyticsError: string | null;
+};
+
+export async function getNeuronUsage(): Promise<NeuronUsage> {
+  return (await getJSON("neuronUsage")) as NeuronUsage;
+}
+
 export async function getAppConfig(): Promise<AppConfigDoc[]> {
   const json = await getJSON("getAppConfig");
   return (json.docs || []) as AppConfigDoc[];

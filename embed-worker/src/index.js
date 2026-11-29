@@ -4,7 +4,10 @@
 //   POST /api/embeddings       body { model?, prompt: string }            -> { embedding: [...] }          (kiểu Ollama cũ)
 //   POST /v1/chat/completions  body kiểu OpenAI { model, messages, max_tokens?, temperature?, stream? }
 //                              -> stream SSE kiểu OpenAI (chunk có delta.content), như OpenRouter
-//   GET  /v1/usage             -> { day, llmNeurons, cap }
+//   GET  /v1/usage             -> { day, llmNeurons, cap, freeLimit, totalNeurons, byModel, resetAt, ... }
+//                              totalNeurons = TỔNG neuron cả tài khoản hôm nay (UTC), lấy từ GraphQL
+//                              Analytics (cần secret CF_API_TOKEN quyền Account Analytics:Read +
+//                              var CF_ACCOUNT_ID). Số liệu Analytics trễ vài phút.
 //
 // EMBEDDING LÀ ƯU TIÊN: gói free 10.000 neuron/ngày dùng chung cho cả hai. LLM chỉ được dùng tới
 // LLM_NEURON_CAP (mặc định 5000) neuron/ngày (đếm trong KV LLM_USAGE). Vượt mức -> trả 429 để bên gọi
@@ -21,6 +24,9 @@ const LLM_MODELS = {
   "@cf/qwen/qwen3.8-27b": { inPerM: 40909, outPerM: 290909 },
 };
 const DEFAULT_CAP = 5000;
+const FREE_LIMIT = 10000; // neuron miễn phí / ngày (UTC) của Workers AI
+// bge-m3: 0,012 USD / 1 triệu token -> ~1091 neuron / 1 triệu token (ước tính token = ký tự / 3).
+const EMBED_NEURON_PER_M = 1091;
 
 export default {
   async fetch(req, env, ctx) {
@@ -33,10 +39,7 @@ export default {
     if (!env.API_KEY || req.headers.get("x-key") !== env.API_KEY) {
       return json({ error: "unauthorized" }, 401);
     }
-    if (req.method === "GET" && path === "/v1/usage") {
-      const day = today();
-      return json({ day, llmNeurons: await usedToday(env, day), cap: cap(env) });
-    }
+    if (req.method === "GET" && path === "/v1/usage") return usage(env);
     if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
     let body;
@@ -47,12 +50,12 @@ export default {
     }
 
     if (path === "/v1/chat/completions") return chat(body, env, ctx);
-    return embed(body, path, env);
+    return embed(body, path, env, ctx);
   },
 };
 
 // ── Embedding (giữ nguyên hành vi cũ) ─────────────────────────────────────────
-async function embed(body, path, env) {
+async function embed(body, path, env, ctx) {
   const legacy = path === "/api/embeddings";
   const raw = legacy ? body.prompt : body.input ?? body.prompt;
   const texts = (Array.isArray(raw) ? raw : [raw]).filter(
@@ -63,6 +66,9 @@ async function embed(body, path, env) {
   try {
     const out = await env.AI.run(EMBED_MODEL, { text: texts });
     const embeddings = out.data;
+    // Tự đếm neuron embedding (dự phòng khi không đọc được GraphQL Analytics).
+    const chars = texts.reduce((t, x) => t + x.length, 0);
+    ctx?.waitUntil(addUsage(env, today(), (chars / 3 / 1e6) * EMBED_NEURON_PER_M, "embed"));
     if (legacy) return json({ embedding: embeddings[0] });
     return json({ model: "bge-m3", embeddings });
   } catch (e) {
@@ -157,6 +163,72 @@ async function chat(body, env, ctx) {
   });
 }
 
+// ── Mức dùng neuron hôm nay ──────────────────────────────────────────────────
+async function usage(env) {
+  const day = today();
+  const now = new Date();
+  const dayStart = Date.parse(`${day}T00:00:00Z`);
+  const out = {
+    day,
+    now: now.toISOString(),
+    resetAt: new Date(dayStart + 86400000).toISOString(),
+    freeLimit: FREE_LIMIT,
+    llmNeurons: await usedToday(env, day),
+    embedNeurons: await usedToday(env, day, "embed"),
+    cap: cap(env),
+    totalNeurons: null,
+    byModel: [],
+    source: "analytics", // "estimate" = Worker tự đếm (Analytics lỗi)
+    analyticsError: null,
+  };
+  // Analytics lỗi -> dùng số Worker tự đếm (thiếu chút so với thực tế).
+  const estimate = () => {
+    out.source = "estimate";
+    out.byModel = [
+      { model: "LLM (tự đếm)", neurons: out.llmNeurons },
+      { model: "bge-m3 (tự đếm)", neurons: out.embedNeurons },
+    ];
+    out.totalNeurons = out.llmNeurons + out.embedNeurons;
+    return json(out);
+  };
+  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) {
+    out.analyticsError = "Chưa cấu hình CF_API_TOKEN / CF_ACCOUNT_ID cho Worker";
+    return estimate();
+  }
+  try {
+    const r = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.CF_API_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        query:
+          "query($a:String!,$d:Date!){viewer{accounts(filter:{accountTag:$a}){aiInferenceAdaptiveGroups(limit:100,filter:{date:$d}){sum{totalNeurons} dimensions{modelId}}}}}",
+        variables: { a: env.CF_ACCOUNT_ID, d: day },
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || (j.errors && j.errors.length)) {
+      const m = j.errors?.[0]?.message || "";
+      throw new Error(
+        r.status === 401
+          ? `Cloudflare từ chối token (401 ${m}) — kiểm tra quyền Account Analytics:Read và bỏ lọc IP của token`
+          : m || `GraphQL HTTP ${r.status}`,
+      );
+    }
+    const groups = j.data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups || [];
+    out.byModel = groups
+      .map((g) => ({ model: g.dimensions?.modelId || "?", neurons: Number(g.sum?.totalNeurons) || 0 }))
+      .sort((a, b) => b.neurons - a.neurons);
+    out.totalNeurons = out.byModel.reduce((t, m) => t + m.neurons, 0);
+  } catch (e) {
+    out.analyticsError = errMsg(e);
+    return estimate();
+  }
+  return json(out);
+}
+
 // ── Bộ đếm neuron LLM trong KV ───────────────────────────────────────────────
 function today() {
   return new Date().toISOString().slice(0, 10); // UTC, trùng mốc reset gói free của Cloudflare
@@ -164,14 +236,14 @@ function today() {
 function cap(env) {
   return Number(env.LLM_NEURON_CAP) || DEFAULT_CAP;
 }
-async function usedToday(env, day) {
+async function usedToday(env, day, kind = "llm") {
   if (!env.LLM_USAGE) return 0;
-  return Number(await env.LLM_USAGE.get(`llm:${day}`)) || 0;
+  return Number(await env.LLM_USAGE.get(`${kind}:${day}`)) || 0;
 }
-async function addUsage(env, day, n) {
+async function addUsage(env, day, n, kind = "llm") {
   if (!env.LLM_USAGE || !(n > 0)) return;
   // Đọc-cộng-ghi: có thể hụt chút khi nhiều request cùng lúc, chấp nhận được với lưu lượng hiện tại.
-  const key = `llm:${day}`;
+  const key = `${kind}:${day}`;
   const cur = Number(await env.LLM_USAGE.get(key)) || 0;
   await env.LLM_USAGE.put(key, String(cur + n), { expirationTtl: 3 * 86400 });
 }

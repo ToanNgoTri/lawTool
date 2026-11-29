@@ -438,6 +438,34 @@ async function pushMongo(lawInfo, dataLaw, fullText, id, tables) {
   return true;
 }
 
+// ─── GET /neuronUsage ───────────────────────────────────────────────────────────
+// Mức dùng neuron Workers AI hôm nay (gói free 10.000/ngày, reset 00:00 UTC). Chuyển
+// tiếp GET /v1/usage của Worker law-embed (cùng host với OLLAMA_EMBED_URL) kèm x-key,
+// để app không phải giữ key.
+exports.neuronUsage = onRequest({ cors: true, timeoutSeconds: 30 }, async (req, res) => {
+  try {
+    const embedUrl = process.env.OLLAMA_EMBED_URL || "";
+    if (!/workers\.dev/.test(embedUrl)) {
+      throw new Error("OLLAMA_EMBED_URL không trỏ tới Worker law-embed");
+    }
+    const r = await fetch(new URL("/v1/usage", embedUrl), {
+      headers: { "x-key": process.env.OLLAMA_EMBED_KEY || "" },
+      signal: AbortSignal.timeout(20000),
+    });
+    const text = await r.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`Worker HTTP ${r.status}: ${text.slice(0, 200)}`);
+    }
+    if (!r.ok) throw new Error(data?.error || `Worker HTTP ${r.status}`);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
 // ─── AppConfig (LawMachine.AppConfig) ────────────────────────────────────────────
 // Cấu hình app đọc lúc khởi động (vd doc "update": forceUpdate, shouldUpdate,
 // recommendedVersionAndroid/iOS — bản khuyến nghị do admin đặt, app chỉ đọc).

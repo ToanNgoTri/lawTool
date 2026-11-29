@@ -16,6 +16,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { getAppConfig, saveAppConfig, deleteAppConfig } from "./api";
+import NeuronCard from "./NeuronCard";
 
 const TYPES = ["string", "number", "boolean", "json"];
 
@@ -292,6 +293,8 @@ export default function AppConfigScreen({ onBack }) {
         </View>
         <Text style={styles.title}>AppConfig</Text>
         <Text style={styles.sub}>Mongo LawMachine.AppConfig</Text>
+
+        <NeuronCard refreshKey={version} />
 
         {loading && <ActivityIndicator color="#4CAF50" style={{ margin: 12 }} />}
         {!!error && <Text style={styles.error}>Lỗi: {error}</Text>}

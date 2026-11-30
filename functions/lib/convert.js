@@ -826,12 +826,18 @@ async function convertBareTextInfo(
   } else {
     partOne = convertPartOne(inputText);
 
-    partTwo = convertPartTwo(partOne, nameSignArrayDemo).text;
+    const two = convertPartTwo(partOne, nameSignArrayDemo);
+    partTwo = two.text;
 
-    lawDescription = convertPartTwo(partOne, nameSignArrayDemo)
-      .descriptionText.match(new RegExp(`(?<=ban hành )(.*)\.$`, "m"))[0]
-      .replace(/\.$/gim, "")
-      .trim();
+    // Ưu tiên trích yếu lấy từ bảng thông tin (scrape). Chỉ khi trống (dán text
+    // tay) mới dò "ban hành ….": tên văn bản hay bị xuống dòng giữa chừng nên dò
+    // dễ ra nhầm (74/2026/TT-BCT ra "Quy chuẩn kỹ thuật"). Trước đây regex viết
+    // trong template string nên `\.` thành `.` (khớp mọi ký tự) và không khớp thì
+    // [0] của null làm hỏng cả lượt xử lý.
+    if (!String(lawDescription || "").trim()) {
+      const m = String(two.descriptionText || "").match(/(?<=ban hành )(.*)\.$/m);
+      lawDescription = m ? m[0].replace(/\.$/, "").trim() : "";
+    }
   }
 
   // Trích chức vụ/người ký/đơn vị từ TOÀN VĂN BẢN (inputText) chứ không từ

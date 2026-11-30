@@ -264,6 +264,28 @@ export default function LawScreen({ url, onBack, onPushed }) {
     if (res) setShowDetail(true);
   }
 
+  // Phụ lục nội dung có nhắc mà trang chưa đăng (functions/lib/lawAppendix.js
+  // findMissingAppendix). luatvietnam.vn hay đăng phụ lục sau thân văn bản vài
+  // ngày; push lúc này thì văn bản lên thiếu phụ lục và lần quét sau bị bỏ qua vì
+  // đã có -> chặn, chỉ push khi user xác nhận.
+  const missingAppendix = (processed && processed.missingAppendix) || [];
+
+  function confirmPush() {
+    if (!missingAppendix.length) {
+      runPush(false);
+      return;
+    }
+    Alert.alert(
+      "Thiếu phụ lục",
+      `Nội dung có nhắc ${missingAppendix.join(", ")} nhưng trang chưa đăng.\n\n` +
+        "Nên đợi luatvietnam.vn cập nhật rồi bấm ↻ Lấy lại (hoặc tự thêm phụ lục). Push bây giờ văn bản sẽ thiếu phụ lục.",
+      [
+        { text: "Đợi", style: "cancel" },
+        { text: "Vẫn push", style: "destructive", onPress: () => runPush(false) },
+      ],
+    );
+  }
+
   async function runPush(force) {
     const info = mergedInfo();
     if (!processed || !info) return;
@@ -436,7 +458,7 @@ export default function LawScreen({ url, onBack, onPushed }) {
         pushed={pushed}
         onBack={() => setShowDetail(false)}
         onReload={() => runProcess(raw)}
-        onPush={() => runPush(false)}
+        onPush={confirmPush}
         onDone={onBack}
       />
     );
@@ -480,6 +502,12 @@ export default function LawScreen({ url, onBack, onPushed }) {
           <ActivityIndicator color="#4CAF50" style={{ margin: 12 }} />
         )}
         {!!error && <Text style={styles.error}>Lỗi: {error}</Text>}
+        {missingAppendix.length > 0 && (
+          <Text style={styles.error}>
+            ⚠ Thiếu {missingAppendix.join(", ")}: nội dung có nhắc nhưng trang chưa đăng phụ lục. Đợi
+            luatvietnam.vn cập nhật rồi bấm ↻ Lấy lại, hoặc tự thêm ở mục Phụ lục bên dưới.
+          </Text>
+        )}
 
         {FIELDS.map((f) => (
           <View

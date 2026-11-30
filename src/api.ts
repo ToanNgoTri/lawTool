@@ -19,6 +19,8 @@ export type RawLaw = {
   // Phụ lục / văn bản kèm theo sau chữ ký, đã bỏ biểu mẫu (functions/lib/lawAppendix.js).
   // processLaw nối chúng vào cuối data (khóa bắt đầu bằng U+2062).
   appendix?: { title: string; text: string }[];
+  // Tên mọi phụ lục thấy trên trang (kể cả biểu mẫu đã bỏ) — để processLaw dò phụ lục thiếu.
+  appendixSeen?: { titles: string[]; hadForms: boolean };
 };
 
 export type LawTableCell = { t: string; cs?: number; rs?: number; b?: number; a?: string };
@@ -31,6 +33,8 @@ export type ProcessResult = {
   data: any;
   lawNumberForPush: string;
   tables: LawTableData[]; // chỉ các bảng còn nằm trong data
+  // Phụ lục nội dung có nhắc mà trang chưa đăng -> LawScreen chặn push.
+  missingAppendix?: string[];
 };
 
 // Đọc body JSON; server trả trang HTML (404 khi function chưa deploy, 5xx...)

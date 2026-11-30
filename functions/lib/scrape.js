@@ -90,12 +90,15 @@ function parseDetail(html) {
 
   // Phụ lục sau chữ ký (lib/lawAppendix.js): chia khối + XOÁ biểu mẫu khỏi DOM —
   // phải TRƯỚC khi tách bảng để bảng của biểu mẫu không bị lấy.
-  const appendixSections = planAppendixBlocks($, body, innerText);
+  const appendixPlan = planAppendixBlocks($, body, innerText);
 
   // Bảng trong nội dung: thay bằng các dòng text có tiền tố + lấy cấu trúc riêng
   // (xem lib/lawTables.js). Phải chạy TRƯỚC khi đọc innerText bên dưới.
   const tables = extractContentTables($, body, innerText);
-  const appendix = readAppendix($, appendixSections, innerText);
+  const appendix = readAppendix($, appendixPlan.sections, innerText);
+  // Tên mọi phụ lục thấy trên trang (kể cả biểu mẫu đã bỏ) -> processLaw dò phụ
+  // lục nội dung có nhắc mà trang chưa đăng (findMissingAppendix).
+  const appendixSeen = { titles: appendixPlan.seen, hadForms: appendixPlan.hadForms };
 
   // Nội dung: lấy MỌI docitem trước docitem-9 (khối "Nơi nhận") -> mọi thứ sau
   // docitem-9 (phụ lục) bị loại, giống :not(.docitem-9 ~ div) gốc.
@@ -112,7 +115,7 @@ function parseDetail(html) {
   let reachedRoleSign = false;
   body.children().each((_, el) => {
     const cls = $(el).attr("class") || "";
-    if (/\bdocitem-9\b/.test(cls)) reachedRoleSign = true;
+    if (/\bdocitem-9\b/.test(cls) || el === appendixPlan.startEl) reachedRoleSign = true;
     if (reachedRoleSign) return;
     if (!nonContentClasses.some((c) => new RegExp(`\\b${c}\\b`).test(cls))) {
       const t = innerText($, el);
@@ -179,6 +182,7 @@ function parseDetail(html) {
     roleSign,
     tables,
     appendix,
+    appendixSeen,
   };
 }
 

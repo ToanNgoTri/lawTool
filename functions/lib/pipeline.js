@@ -3,7 +3,7 @@
 
 const convert = require("./convert");
 const { pruneTables } = require("./lawTables");
-const { APPENDIX_MARK, parseAppendixBody } = require("./lawAppendix");
+const { APPENDIX_MARK, parseAppendixBody, findMissingAppendix } = require("./lawAppendix");
 // ObjectLawPair KHÔNG còn bundle sẵn từ JSON. Bản đồ tra "luật liên quan" giờ
 // dựng từ Mongo (LawMachine.LawSearchDescription) để web + RN dùng chung, luôn
 // cập nhật. index.js nạp/cache map rồi truyền vào processLaw().
@@ -146,6 +146,16 @@ async function processLaw(raw, objectLawPair) {
     lawNumberForPush,
     // chỉ các bảng còn nằm trong nội dung cuối cùng (xem lib/lawTables.js)
     tables: pruneTables(raw.tables, data),
+    // Phụ lục nội dung có nhắc mà trang chưa đăng -> app chặn push (lib/lawAppendix.js).
+    // appendixSeen chỉ có khi raw đến từ scrapeLaw bản mới; thiếu thì coi như trang
+    // không có phụ lục nào ngoài raw.appendix.
+    missingAppendix: findMissingAppendix(
+      f.contentText,
+      raw.appendix,
+      raw.appendixSeen && raw.appendixSeen.titles,
+      raw.appendixSeen && raw.appendixSeen.hadForms,
+      /(sửa đổi|bổ sung|bãi bỏ|thay thế)/iu.test(f.lawDescription),
+    ),
   };
 }
 

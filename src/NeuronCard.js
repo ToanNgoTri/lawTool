@@ -124,7 +124,9 @@ export default function NeuronCard({ refreshKey }) {
 
           <Text style={styles.note}>
             LLM (askLawAI) tự đếm: {fmt(u.llmNeurons)} / trần {fmt(u.cap)} neuron, vượt trần thì chuyển
-            sang OpenRouter. Số Analytics của Cloudflare trễ vài phút.
+            sang OpenRouter.{u.embedCap != null
+              ? ` Embed bge-m3 tự đếm: ${fmt(u.embedNeurons)} / trần ${fmt(u.embedCap)} neuron, vượt trần thì dừng embed tới 07:00.`
+              : ""} Số Analytics của Cloudflare trễ vài phút.
             {u.source === "estimate" && u.analyticsError
               ? `
 Đang dùng số Worker tự đếm vì Analytics lỗi: ${u.analyticsError}`

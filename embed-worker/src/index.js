@@ -9,9 +9,10 @@
 //                              Analytics (cần secret CF_API_TOKEN quyền Account Analytics:Read +
 //                              var CF_ACCOUNT_ID). Số liệu Analytics trễ vài phút.
 //
-// EMBEDDING LÀ ƯU TIÊN: gói free 10.000 neuron/ngày dùng chung cho cả hai. LLM chỉ được dùng tới
-// LLM_NEURON_CAP (mặc định 5000) neuron/ngày (đếm trong KV LLM_USAGE). Vượt mức -> trả 429 để bên gọi
-// (askLawAI) chuyển sang OpenRouter; phần còn lại luôn để dành cho embedding.
+// Gói free 10.000 neuron/ngày chia hai phần (đếm trong KV LLM_USAGE):
+//   - LLM tối đa LLM_NEURON_CAP (9000). Vượt -> 429 "llm_quota", askLawAI chuyển sang OpenRouter.
+//   - Embedding tối đa EMBED_NEURON_CAP (1000). Vượt -> 429 "embed_quota", bên gọi DỪNG,
+//     không chuyển OpenRouter (người dùng chốt 2026-12-01).
 //
 // Bảo vệ bằng header `x-key` = secret API_KEY (wrangler secret put API_KEY).
 
@@ -23,10 +24,14 @@ const LLM_MODELS = {
   "@cf/google/gemma-4-26b-a4b-it": { inPerM: 9091, outPerM: 27273 },
   "@cf/qwen/qwen3.8-27b": { inPerM: 40909, outPerM: 290909 },
 };
-const DEFAULT_CAP = 5000;
+const DEFAULT_CAP = 9000;
+const DEFAULT_EMBED_CAP = 1000;
 const FREE_LIMIT = 10000; // neuron miễn phí / ngày (UTC) của Workers AI
-// bge-m3: 0,012 USD / 1 triệu token -> ~1091 neuron / 1 triệu token (ước tính token = ký tự / 3).
+// bge-m3: 0,012 USD / 1 triệu token -> ~1091 neuron / 1 triệu token.
 const EMBED_NEURON_PER_M = 1091;
+// Tiếng Việt qua tokenizer bge-m3 ~1,37 ký tự/token (so Analytics 2026-12-01: ước "ký tự/3" chỉ
+// được 57,8 trong khi thực tế 126,5 neuron) -> lấy 1,35 cho chắc, thà chặn sớm còn hơn vượt.
+const EMBED_CHARS_PER_TOKEN = 1.35;
 
 export default {
   async fetch(req, env, ctx) {
@@ -63,12 +68,24 @@ async function embed(body, path, env, ctx) {
   );
   if (texts.length === 0) return json({ error: "thiếu input/prompt" }, 400);
 
+  const day = today();
+  const used = await usedToday(env, day, "embed");
+  const limit = embedCap(env);
+  if (used >= limit) {
+    return json(
+      { error: `embed_quota: bge-m3 đã dùng ${Math.round(used)}/${limit} neuron hôm nay, mở lại lúc 07:00 (giờ VN)`, code: "embed_quota" },
+      429,
+    );
+  }
+
   try {
     const out = await env.AI.run(EMBED_MODEL, { text: texts });
     const embeddings = out.data;
-    // Tự đếm neuron embedding (dự phòng khi không đọc được GraphQL Analytics).
+    // Tự đếm neuron embedding để chặn ở EMBED_NEURON_CAP.
     const chars = texts.reduce((t, x) => t + x.length, 0);
-    ctx?.waitUntil(addUsage(env, today(), (chars / 3 / 1e6) * EMBED_NEURON_PER_M, "embed"));
+    ctx?.waitUntil(
+      addUsage(env, day, (chars / EMBED_CHARS_PER_TOKEN / 1e6) * EMBED_NEURON_PER_M, "embed"),
+    );
     if (legacy) return json({ embedding: embeddings[0] });
     return json({ model: "bge-m3", embeddings });
   } catch (e) {
@@ -176,6 +193,7 @@ async function usage(env) {
     llmNeurons: await usedToday(env, day),
     embedNeurons: await usedToday(env, day, "embed"),
     cap: cap(env),
+    embedCap: embedCap(env),
     totalNeurons: null,
     byModel: [],
     source: "analytics", // "estimate" = Worker tự đếm (Analytics lỗi)
@@ -235,6 +253,9 @@ function today() {
 }
 function cap(env) {
   return Number(env.LLM_NEURON_CAP) || DEFAULT_CAP;
+}
+function embedCap(env) {
+  return Number(env.EMBED_NEURON_CAP) || DEFAULT_EMBED_CAP;
 }
 async function usedToday(env, day, kind = "llm") {
   if (!env.LLM_USAGE) return 0;

@@ -88,15 +88,15 @@ function parseDetail(html) {
   // bước đọc text (lib/lawFootnotes.js).
   removeFootnotes($, body);
 
-  // Phụ lục sau chữ ký (lib/lawAppendix.js): chia khối + XOÁ biểu mẫu khỏi DOM —
-  // phải TRƯỚC khi tách bảng để bảng của biểu mẫu không bị lấy.
+  // Phụ lục sau chữ ký (lib/lawAppendix.js): chia khối + XOÁ khối quốc hiệu khỏi DOM —
+  // phải TRƯỚC khi tách bảng để bảng tiêu đề (quốc hiệu) không bị lấy làm bảng.
   const appendixPlan = planAppendixBlocks($, body, innerText);
 
   // Bảng trong nội dung: thay bằng các dòng text có tiền tố + lấy cấu trúc riêng
   // (xem lib/lawTables.js). Phải chạy TRƯỚC khi đọc innerText bên dưới.
   const tables = extractContentTables($, body, innerText);
   const appendix = readAppendix($, appendixPlan.sections, innerText);
-  // Tên mọi phụ lục thấy trên trang (kể cả biểu mẫu đã bỏ) -> processLaw dò phụ
+  // Tên mọi phụ lục thấy trên trang (cả phụ lục biểu mẫu) -> processLaw dò phụ
   // lục nội dung có nhắc mà trang chưa đăng (findMissingAppendix).
   const appendixSeen = { titles: appendixPlan.seen, hadForms: appendixPlan.hadForms };
 

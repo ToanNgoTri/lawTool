@@ -28,7 +28,8 @@ const FIELDS = [
   { key: "lawNameDisplay", label: "lawNameDisplay (tên hiển thị)" },
   { key: "lawDescription", label: "lawDescription (đã chuyển đổi)", big: true },
   { key: "lawRelated", label: "lawRelated", big: true },
-  { key: "roleSign", label: "roleSign", big: true },
+  { key: "roleSign", label: "roleSign (khối chữ ký gốc — đầu vào)", big: true },
+  { key: "roleSignOut", label: "Chức vụ người ký (đã chuyển đổi — mỗi dòng 1 người, sửa được)", big: true },
   { key: "content", label: "content", big: true },
 ];
 
@@ -38,7 +39,14 @@ const DISPLAY_KEYS = new Set([
   "lawDayActive",
   "lawNameDisplay",
   "lawDescription",
+  "roleSignOut",
 ]);
+
+// lawInfo.roleSign (mảng, cùng thứ tự nameSign) <-> ô sửa: mỗi dòng 1 người ký.
+// Không tách bằng dấu phẩy vì chức vụ có thể chứa phẩy ("Bộ Văn hóa, Thể thao…").
+const roleSignToText = (rs) => (Array.isArray(rs) ? rs.join("\n") : rs ? String(rs) : "");
+const textToRoleSign = (t) =>
+  String(t || "").trim() ? String(t).replace(/\s+$/, "").split("\n").map((s) => s.trim()) : [];
 
 const EMPTY = {
   content: "",
@@ -52,6 +60,7 @@ const EMPTY = {
   lawDescription: "",
   lawRelated: "",
   roleSign: "",
+  roleSignOut: "",
 };
 
 const toISO = (d) => (d ? (typeof d === "string" ? d : new Date(d).toISOString()) : "");
@@ -69,7 +78,14 @@ const scrapedBase = (r) => ({ lawDaySign: r.lawDaySign, lawDescription: r.lawDes
 export default function LawScreen({ url, onBack, onPushed }) {
   // Phiên đã lưu (app bị Android tắt khi chạy nền rồi mở lại) -> khôi phục y nguyên.
   const [saved] = useState(() => loadLaw(url));
-  const [raw, setRaw] = useState(() => (saved?.raw ? { ...EMPTY, ...saved.raw } : EMPTY));
+  const [raw, setRaw] = useState(() => {
+    if (!saved?.raw) return EMPTY;
+    const r = { ...EMPTY, ...saved.raw };
+    // phiên lưu từ bản cũ (chưa có ô chức vụ) -> điền từ kết quả đã xử lý
+    if (saved.raw.roleSignOut === undefined && saved.processed?.lawInfo)
+      r.roleSignOut = roleSignToText(saved.processed.lawInfo.roleSign);
+    return r;
+  });
   const [processed, setProcessed] = useState(() => saved?.processed || null);
   const [showDetail, setShowDetail] = useState(() => !!(saved?.showDetail && saved?.processed));
   const [exists, setExists] = useState(() => !!saved?.exists);
@@ -139,6 +155,7 @@ export default function LawScreen({ url, onBack, onPushed }) {
         lawDayActive: toISO(li.lawDayActive),
         lawNameDisplay: li.lawNameDisplay || "",
         lawDescription: li.lawDescription || prev.lawDescription,
+        roleSignOut: roleSignToText(li.roleSign),
       }));
       try {
         setExists(await checkExists(result.lawNumberForPush));
@@ -251,6 +268,7 @@ export default function LawScreen({ url, onBack, onPushed }) {
           lawDayActive: raw.lawDayActive,
           lawNameDisplay: raw.lawNameDisplay,
           lawDescription: raw.lawDescription,
+          roleSign: textToRoleSign(raw.roleSignOut),
         }
       : null;
 

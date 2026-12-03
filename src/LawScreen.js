@@ -23,13 +23,15 @@ const FIELDS = [
   { key: "unitPublish", label: "unitPublish (cách nhau bằng ;)" },
   { key: "lawKind", label: "lawKind" },
   { key: "nameSign", label: "nameSign (cách nhau bằng ;)" },
+  // nhỏ như nameSign và đứng ngay dưới để đối chiếu người ↔ chức vụ;
+  // multi: vẫn nhiều dòng (mỗi người ký 1 dòng) nhưng cao theo nội dung, không phải ô to
+  { key: "roleSignOut", label: "Chức vụ người ký (mỗi dòng 1 người, cùng thứ tự nameSign)", multi: true },
   { key: "lawDaySign", label: "lawDaySign (đã chuyển đổi — ISO)" },
   { key: "lawDayActive", label: "lawDayActive (ngày hiệu lực — sửa được)" },
   { key: "lawNameDisplay", label: "lawNameDisplay (tên hiển thị)" },
   { key: "lawDescription", label: "lawDescription (đã chuyển đổi)", big: true },
   { key: "lawRelated", label: "lawRelated", big: true },
   { key: "roleSign", label: "roleSign (khối chữ ký gốc — đầu vào)", big: true },
-  { key: "roleSignOut", label: "Chức vụ người ký (đã chuyển đổi — mỗi dòng 1 người, sửa được)", big: true },
   { key: "content", label: "content", big: true },
 ];
 
@@ -538,7 +540,7 @@ export default function LawScreen({ url, onBack, onPushed }) {
               style={[styles.input, f.big && styles.inputBig]}
               value={raw[f.key]}
               onChangeText={(v) => setField(f.key, v)}
-              multiline={f.big}
+              multiline={f.big || f.multi}
               placeholderTextColor="#666"
             />
           </View>

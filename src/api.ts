@@ -19,8 +19,11 @@ export type RawLaw = {
   // Phụ lục / văn bản kèm theo sau chữ ký, đã bỏ biểu mẫu (functions/lib/lawAppendix.js).
   // processLaw nối chúng vào cuối data (khóa bắt đầu bằng U+2062).
   appendix?: { title: string; text: string }[];
-  // Tên mọi phụ lục thấy trên trang (kể cả biểu mẫu đã bỏ) — để processLaw dò phụ lục thiếu.
+  // Tên mọi phụ lục thấy trên trang (cả phụ lục biểu mẫu) — để processLaw dò phụ lục thiếu.
   appendixSeen?: { titles: string[]; hadForms: boolean };
+  // luatvietnam.vn chưa làm xong văn bản: "word" = chưa dựng xong bản Word,
+  // "noi-dung" = chưa có nội dung (chỉ PDF). null = đã hoàn chỉnh. LawScreen cảnh báo + hỏi trước khi push.
+  dangCapNhat?: { kieu: "word" | "noi-dung"; thongBao: string } | null;
 };
 
 export type LawTableCell = { t: string; cs?: number; rs?: number; b?: number; a?: string };

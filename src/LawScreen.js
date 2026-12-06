@@ -290,7 +290,33 @@ export default function LawScreen({ url, onBack, onPushed }) {
   // đã có -> chặn, chỉ push khi user xác nhận.
   const missingAppendix = (processed && processed.missingAppendix) || [];
 
+  // luatvietnam.vn chưa làm xong văn bản (functions/lib/scrape.js readUpdatingNotice):
+  // "word" = có chữ từ PDF nhưng chưa dựng xong bản Word; "noi-dung" = chưa có nội dung.
+  const dangCapNhat = raw.dangCapNhat || null;
+  const loiDangCapNhat = dangCapNhat
+    ? dangCapNhat.kieu === "noi-dung"
+      ? "Văn bản CHƯA có nội dung — luatvietnam.vn đang cập nhật (mới có bản PDF)."
+      : "Văn bản CHƯA hoàn thành — luatvietnam.vn đang cập nhật nội dung bản Word, cấu trúc Điều/chữ ký/phụ lục có thể sai."
+    : "";
+
   function confirmPush() {
+    // văn bản dở dang hỏi trước, rồi mới tới thiếu phụ lục
+    if (dangCapNhat) {
+      Alert.alert(
+        "Văn bản chưa hoàn thành",
+        `${loiDangCapNhat}\n\n“${dangCapNhat.thongBao}”\n\n` +
+          "KHÔNG nên push: đợi luatvietnam.vn cập nhật xong rồi bấm ↻ Lấy lại. Push bây giờ văn bản lên dở dang và lần quét sau sẽ bị bỏ qua vì đã có.",
+        [
+          { text: "Đợi", style: "cancel" },
+          { text: "Vẫn push", style: "destructive", onPress: hoiThieuPhuLuc },
+        ],
+      );
+      return;
+    }
+    hoiThieuPhuLuc();
+  }
+
+  function hoiThieuPhuLuc() {
     if (!missingAppendix.length) {
       runPush(false);
       return;
@@ -522,6 +548,11 @@ export default function LawScreen({ url, onBack, onPushed }) {
           <ActivityIndicator color="#4CAF50" style={{ margin: 12 }} />
         )}
         {!!error && <Text style={styles.error}>Lỗi: {error}</Text>}
+        {!!dangCapNhat && (
+          <Text style={styles.error}>
+            ⚠ {loiDangCapNhat} Chưa push được — đợi luatvietnam.vn cập nhật xong rồi bấm ↻ Lấy lại.
+          </Text>
+        )}
         {missingAppendix.length > 0 && (
           <Text style={styles.error}>
             ⚠ Thiếu {missingAppendix.join(", ")}: nội dung có nhắc nhưng trang chưa đăng phụ lục. Đợi

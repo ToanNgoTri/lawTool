@@ -88,6 +88,9 @@ function parseDetail(html) {
   // bước đọc text (lib/lawFootnotes.js).
   removeFootnotes($, body);
 
+  // Văn bản luatvietnam.vn CHƯA làm xong -> processLaw/LawScreen cảnh báo, không nên push.
+  const dangCapNhat = readUpdatingNotice($, body);
+
   // Phụ lục sau chữ ký (lib/lawAppendix.js): chia khối + XOÁ khối quốc hiệu khỏi DOM —
   // phải TRƯỚC khi tách bảng để bảng tiêu đề (quốc hiệu) không bị lấy làm bảng.
   const appendixPlan = planAppendixBlocks($, body, innerText);
@@ -183,7 +186,38 @@ function parseDetail(html) {
     tables,
     appendix,
     appendixSeen,
+    dangCapNhat,
   };
+}
+
+// ─── Văn bản chưa hoàn thành ────────────────────────────────────────────────────
+// luatvietnam.vn đăng văn bản mới theo 2 bước, giữa chừng có 2 dạng (gặp 12/2026):
+//  - "word": có chữ (đọc từ PDF) nhưng chưa dựng xong bản Word — trang có
+//    p.notice-updating-word "LuatVietnam đang cập nhật nội dung bản Word của văn bản…",
+//    thân KHÔNG có class docitem-* (vd 205/2026/TT-BQP) -> tách Điều/chữ ký/phụ lục dễ sai
+//  - "noi-dung": chưa có nội dung, chỉ "Văn bản này đang cập nhật nội dung. Mời quý
+//    khách xem nội dung văn bản dưới dạng file PDF." (vd 74/2026/TT-BNNMT)
+// Push lúc này thì văn bản lên dở dang, và lần quét sau bị bỏ qua vì đã có.
+// Đọc xong thì XOÁ câu thông báo khỏi DOM để nó không lọt vào content.
+const UPDATING_RE = /đang cập nhật nội dung/iu;
+
+function readUpdatingNotice($, body) {
+  const word = body.find(".notice-updating-word");
+  if (word.length) {
+    const thongBao = word.first().text().replace(/\s+/g, " ").trim();
+    word.remove();
+    return { kieu: "word", thongBao };
+  }
+  let thongBao = "";
+  body.find("p, div").each((_, el) => {
+    if ($(el).children("p, div").length) return; // lấy đúng thẻ lá chứa câu
+    const t = $(el).text().replace(/\s+/g, " ").trim();
+    if (UPDATING_RE.test(t) && t.length < 300) {
+      thongBao = thongBao || t;
+      $(el).remove();
+    }
+  });
+  return thongBao ? { kieu: "noi-dung", thongBao } : null;
 }
 
 // luatvietnam.vn (bản 09/2026) đổi cách hiểu các tham số lọc dạng id: trước đây

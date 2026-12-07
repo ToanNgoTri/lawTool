@@ -77,6 +77,22 @@ const slimResult = (result) => (result ? { ...result, output: undefined } : null
 // Chỉ 2 trường gốc dùng làm đầu vào convert (xem runProcess) — không giữ cả bản scrape.
 const scrapedBase = (r) => ({ lawDaySign: r.lawDaySign, lawDescription: r.lawDescription });
 
+// Request pushLaw bị cắt (mạng / Cloudflare hết giờ) nhưng server vẫn chạy: hỏi /pushProgress
+// tới khi "done" hoặc "error" (tối đa 15 phút). Không thấy job sau ~30s -> coi như server
+// chưa nhận request, trả null để báo lỗi gốc.
+async function waitPushResult(jobId) {
+  const start = Date.now();
+  while (Date.now() - start < 15 * 60 * 1000) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const p = await getPushProgress(jobId);
+      if (p.found && (p.stage === "done" || p.stage === "error")) return p;
+      if (!p.found && Date.now() - start > 30000) return null;
+    } catch (_) {}
+  }
+  return null;
+}
+
 export default function LawScreen({ url, onBack, onPushed }) {
   // Phiên đã lưu (app bị Android tắt khi chạy nền rồi mở lại) -> khôi phục y nguyên.
   const [saved] = useState(() => loadLaw(url));
@@ -379,8 +395,16 @@ export default function LawScreen({ url, onBack, onPushed }) {
         throw new Error(detail);
       }
     } catch (e) {
-      setError(e.message || String(e));
-      Alert.alert("Lỗi push", e.message || String(e));
+      // Mất kết nối giữa chừng nhưng server có thể vẫn đang embed -> đợi tiến trình thật.
+      const final = e?.uncertain ? await waitPushResult(jobId) : null;
+      if (final?.stage === "done") {
+        onPushed?.(url);
+        setPushed(true);
+      } else {
+        const msg = final?.stage === "error" ? final.error || "Lỗi push" : e.message || String(e);
+        setError(msg);
+        Alert.alert("Lỗi push", msg);
+      }
     } finally {
       polling = false;
       setPushProgress(null);

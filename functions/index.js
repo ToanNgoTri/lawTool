@@ -253,6 +253,17 @@ exports.pushLaw = onRequest(
       const lawNumberForPush = convert.createNameLawForPush(lawInfo);
       const force = req.body.force === true;
 
+      // Đang có lần push khác embed dở (mỗi lúc chỉ 1) -> báo bận NGAY, trước khi xoá bản cũ
+      // (ghi đè) hay ghi tiến trình, để không phá lần đang chạy. App đợi xong rồi bấm lại.
+      if (convert.isProcessingLaws()) {
+        return res.status(409).json({
+          success: false,
+          busy: true,
+          lawNumberForPush,
+          error: "Đang push một văn bản khác (đang embed), đợi xong rồi bấm Push lại.",
+        });
+      }
+
       // Dedup: đã tồn tại trong Mongo?
       const client = await getMongo();
       const dbm = client.db("LawMachine");
@@ -275,8 +286,12 @@ exports.pushLaw = onRequest(
         progress.set({ stage: "embed", done, total, failed }),
       );
       if (!chunks || chunks.length === 0) {
-        await progress.set({ stage: "error", error: "Không tạo được chunk nào để embed" }, true);
-        return res.status(500).json({ success: false, error: "Không tạo được chunk nào để embed" });
+        // Hiếm: lần khác chen vào giữa lúc kiểm tra ở trên và lúc bắt đầu embed.
+        const error = convert.isProcessingLaws()
+          ? "Đang push một văn bản khác (đang embed), đợi xong rồi bấm Push lại."
+          : "Không tạo được chunk nào để embed";
+        await progress.set({ stage: "error", error }, true);
+        return res.status(500).json({ success: false, error });
       }
 
       // 2) Push chunks -> MongoDB ragdb.chunks (bắt lỗi riêng để lộ vì sao chunk không lên)

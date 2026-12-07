@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   FlatList,
   Modal,
+  KeyboardAvoidingView,
   ActivityIndicator,
   StyleSheet,
 } from "react-native";
@@ -53,44 +54,47 @@ function ChonDanhSach({ visible, title, items, loading, error, onRetry, onPick, 
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.modal} edges={["top", "bottom", "left", "right"]}>
-        <View style={styles.topBar}>
-          <TouchableOpacity onPress={onClose}>
-            <Text style={styles.back}>✕ Đóng</Text>
-          </TouchableOpacity>
-          <Text style={styles.modalTitle}>{title}</Text>
-          <TouchableOpacity onPress={() => onPick(null)}>
-            <Text style={styles.reload}>Bỏ chọn</Text>
-          </TouchableOpacity>
-        </View>
-        <TextInput
-          style={styles.input}
-          value={q}
-          onChangeText={setQ}
-          placeholder="Gõ để lọc (không dấu cũng được), số điều..."
-          placeholderTextColor="#666"
-          autoCorrect={false}
-          autoFocus
-        />
-        {loading && <ActivityIndicator color="#4CAF50" style={{ margin: 12 }} />}
-        {!!error && (
-          <TouchableOpacity onPress={onRetry}>
-            <Text style={styles.error}>Lỗi: {error} — chạm để thử lại</Text>
-          </TouchableOpacity>
-        )}
-        <FlatList
-          data={loc}
-          keyExtractor={keyOf}
-          keyboardShouldPersistTaps="handled"
-          initialNumToRender={30}
-          renderItem={({ item }) => (
-            <TouchableOpacity style={styles.option} onPress={() => onPick(item)}>
-              {render(item)}
+      {/* Modal là cửa sổ riêng: KeyboardAvoidingView ở App không phủ tới, phải tự bọc. */}
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <SafeAreaView style={styles.modal} edges={["top", "bottom", "left", "right"]}>
+          <View style={styles.topBar}>
+            <TouchableOpacity onPress={onClose}>
+              <Text style={styles.back}>✕ Đóng</Text>
+            </TouchableOpacity>
+            <Text style={styles.modalTitle}>{title}</Text>
+            <TouchableOpacity onPress={() => onPick(null)}>
+              <Text style={styles.reload}>Bỏ chọn</Text>
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            style={styles.input}
+            value={q}
+            onChangeText={setQ}
+            placeholder="Gõ để lọc (không dấu cũng được), số điều..."
+            placeholderTextColor="#666"
+            autoCorrect={false}
+            autoFocus
+          />
+          {loading && <ActivityIndicator color="#4CAF50" style={{ margin: 12 }} />}
+          {!!error && (
+            <TouchableOpacity onPress={onRetry}>
+              <Text style={styles.error}>Lỗi: {error} — chạm để thử lại</Text>
             </TouchableOpacity>
           )}
-          ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Không có mục nào khớp.</Text> : null}
-        />
-      </SafeAreaView>
+          <FlatList
+            data={loc}
+            keyExtractor={keyOf}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={30}
+            renderItem={({ item }) => (
+              <TouchableOpacity style={styles.option} onPress={() => onPick(item)}>
+                {render(item)}
+              </TouchableOpacity>
+            )}
+            ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Không có mục nào khớp.</Text> : null}
+          />
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

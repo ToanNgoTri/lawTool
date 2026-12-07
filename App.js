@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect, useRef } from "react";
-import { StatusBar, StyleSheet, BackHandler, View, Text, TouchableOpacity } from "react-native";
+import { StatusBar, StyleSheet, BackHandler, View, Text, TouchableOpacity, KeyboardAvoidingView, Keyboard } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import CheckScreen from "./src/CheckScreen";
 import LawScreen from "./src/LawScreen";
@@ -54,6 +54,16 @@ function App() {
   // tab chỉ được dựng lần đầu khi mở tới (đỡ gọi mạng lúc khởi động), sau đó giữ mounted
   const [daMo, setDaMo] = useState(() => new Set([tab]));
   const checkRef = useRef(null);
+  // Đang mở bàn phím -> ẩn thanh tab cho ô nhập + danh sách có thêm chỗ.
+  const [kbOpen, setKbOpen] = useState(false);
+  useEffect(() => {
+    const a = Keyboard.addListener("keyboardDidShow", () => setKbOpen(true));
+    const b = Keyboard.addListener("keyboardDidHide", () => setKbOpen(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
 
   useEffect(() => {
     save("openLaw", lawUrl);
@@ -96,13 +106,18 @@ function App() {
     <SafeAreaProvider>
       <StatusBar barStyle="light-content" backgroundColor="#141414" />
       <View style={styles.container}>
-        <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-          {trang("check", <CheckScreen ref={checkRef} onOpenLaw={(url) => setLawUrl(url)} />)}
-          {trang("banAn", <BanAnScreen onOpen={(it) => setBanAn(it)} />)}
-          {trang("defaultLaws", <DefaultLawsScreen />)}
-          {trang("config", <AppConfigScreen />)}
-        </SafeAreaView>
-        <TabBar tab={tab} onChange={setTab} />
+        {/* targetSdk 36 -> Android 15+ ép edge-to-edge, adjustResize không còn co cửa sổ -> bàn
+            phím đè nội dung. KeyboardAvoidingView bọc CẢ 4 tab: chừa padding bằng phần bị che.
+            (LawScreen phủ trên có KeyboardAvoidingView riêng; Modal là cửa sổ riêng, tự bọc.) */}
+        <KeyboardAvoidingView behavior="padding" style={styles.container}>
+          <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+            {trang("check", <CheckScreen ref={checkRef} onOpenLaw={(url) => setLawUrl(url)} />)}
+            {trang("banAn", <BanAnScreen onOpen={(it) => setBanAn(it)} />)}
+            {trang("defaultLaws", <DefaultLawsScreen />)}
+            {trang("config", <AppConfigScreen />)}
+          </SafeAreaView>
+          {!kbOpen && <TabBar tab={tab} onChange={setTab} />}
+        </KeyboardAvoidingView>
 
         {/* LawScreen phủ lên trên khi mở 1 văn bản */}
         {lawUrl && (

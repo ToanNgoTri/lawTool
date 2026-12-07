@@ -134,13 +134,30 @@ export async function pushLaw(payload: {
   mongoOk?: boolean;
 }> {
   // Không dùng postJSON: cần giữ lại cờ duplicate (server trả success:false khi trùng).
-  const res = await fetch(`${FUNCTIONS_BASE_URL}/pushLaw`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const json = await res.json();
-  if (!res.ok && !json.duplicate) throw new Error(json.error || `HTTP ${res.status}`);
+  // Văn bản lớn embed vài phút: kết nối có thể bị cắt (Cloudflare ~100s, mạng chập) trong khi
+  // server VẪN chạy tiếp. Các lỗi đó gắn cờ `uncertain` để màn hình hỏi pushProgress lấy kết quả thật.
+  const uncertain = (msg: string) => Object.assign(new Error(msg), { uncertain: true });
+  let res: Response;
+  try {
+    res = await fetch(`${FUNCTIONS_BASE_URL}/pushLaw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (e: any) {
+    throw uncertain(e?.message || String(e));
+  }
+  let json: any;
+  try {
+    json = await res.json();
+  } catch {
+    throw uncertain(`HTTP ${res.status}`); // trang lỗi HTML của gateway (524/504...)
+  }
+  if (!res.ok && !json.duplicate) {
+    if (json.busy) throw new Error(json.error);
+    if ([502, 503, 504, 524].includes(res.status)) throw uncertain(json.error || `HTTP ${res.status}`);
+    throw new Error(json.error || `HTTP ${res.status}`);
+  }
   return json;
 }
 

@@ -11,10 +11,10 @@ binding = "LLM_USAGE"
 id = "969d49724b6e4c9ab88d9cf0c791dee5"
 
 [vars]
-# Gói free 10.000 neuron/ngày chia: LLM tối đa 9.000, embedding (bge-m3) tối đa 1.000.
+# LLM (qwen/gemma) tối đa 9.000 neuron/ngày, vượt -> 429 llm_quota (askLawAI chuyển OpenRouter).
 LLM_NEURON_CAP = "9000"
-# Embed vượt mức -> trả 429 "embed_quota"; bên gọi KHÔNG chuyển OpenRouter, chờ 07:00 VN hôm sau.
-EMBED_NEURON_CAP = "1000"
+# Embedding (bge-m3): 0 = KHÔNG giới hạn (2026-12-07). Đặt số > 0 để chặn lại.
+EMBED_NEURON_CAP = "0"
 # Tài khoản để GraphQL Analytics đếm tổng neuron hôm nay (GET /v1/usage).
 CF_ACCOUNT_ID = "ea92cc22d6b37add0bf67805342b7a6e"
 

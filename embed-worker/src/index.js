@@ -11,8 +11,8 @@
 //
 // Gói free 10.000 neuron/ngày chia hai phần (đếm trong KV LLM_USAGE):
 //   - LLM tối đa LLM_NEURON_CAP (9000). Vượt -> 429 "llm_quota", askLawAI chuyển sang OpenRouter.
-//   - Embedding tối đa EMBED_NEURON_CAP (1000). Vượt -> 429 "embed_quota", bên gọi DỪNG,
-//     không chuyển OpenRouter (người dùng chốt 2026-12-01).
+//   - Embedding KHÔNG giới hạn (người dùng chốt 2026-12-07); vẫn tự đếm để hiện ở /v1/usage.
+//     Đặt EMBED_NEURON_CAP > 0 nếu muốn chặn lại (vượt -> 429 "embed_quota").
 //
 // Bảo vệ bằng header `x-key` = secret API_KEY (wrangler secret put API_KEY).
 
@@ -25,7 +25,7 @@ const LLM_MODELS = {
   "@cf/qwen/qwen3.8-27b": { inPerM: 40909, outPerM: 290909 },
 };
 const DEFAULT_CAP = 9000;
-const DEFAULT_EMBED_CAP = 1000;
+const DEFAULT_EMBED_CAP = 0; // 0 = không giới hạn
 const FREE_LIMIT = 10000; // neuron miễn phí / ngày (UTC) của Workers AI
 // bge-m3: 0,012 USD / 1 triệu token -> ~1091 neuron / 1 triệu token.
 const EMBED_NEURON_PER_M = 1091;
@@ -71,7 +71,7 @@ async function embed(body, path, env, ctx) {
   const day = today();
   const used = await usedToday(env, day, "embed");
   const limit = embedCap(env);
-  if (used >= limit) {
+  if (limit > 0 && used >= limit) {
     return json(
       { error: `embed_quota: bge-m3 đã dùng ${Math.round(used)}/${limit} neuron hôm nay, mở lại lúc 07:00 (giờ VN)`, code: "embed_quota" },
       429,
@@ -193,7 +193,7 @@ async function usage(env) {
     llmNeurons: await usedToday(env, day),
     embedNeurons: await usedToday(env, day, "embed"),
     cap: cap(env),
-    embedCap: embedCap(env),
+    embedCap: embedCap(env) || null, // null = không giới hạn
     totalNeurons: null,
     byModel: [],
     source: "analytics", // "estimate" = Worker tự đếm (Analytics lỗi)
@@ -255,7 +255,8 @@ function cap(env) {
   return Number(env.LLM_NEURON_CAP) || DEFAULT_CAP;
 }
 function embedCap(env) {
-  return Number(env.EMBED_NEURON_CAP) || DEFAULT_EMBED_CAP;
+  const v = Number(env.EMBED_NEURON_CAP);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_EMBED_CAP;
 }
 async function usedToday(env, day, kind = "llm") {
   if (!env.LLM_USAGE) return 0;

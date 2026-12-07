@@ -1882,6 +1882,10 @@ async function embedTextOnce(text) {
 
 // ─── processAllLaws — trả về mảng chunks đã embed, không ghi DB ───────────────
 let isRunning = false;
+// pushLaw hỏi trước khi làm gì (kể cả xoá bản cũ khi ghi đè) để báo "đang bận" cho rõ.
+function isProcessingLaws() {
+  return isRunning;
+}
 
 // onProgress({ done, total, failed }) được gọi sau MỖI chunk (đã embed hoặc lỗi)
 // để pushLaw ghi tiến trình cho app hiển thị "đã đẩy X / Y chunk".
@@ -1974,6 +1978,7 @@ module.exports = {
   convertContentOfficialDispatch,
   extractChunksFromLaw,
   processAllLaws,
+  isProcessingLaws,
   compareLaw,
   createNameLawForPush,
   embedText,

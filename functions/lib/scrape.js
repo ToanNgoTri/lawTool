@@ -116,9 +116,14 @@ function parseDetail(html) {
   const nonContentClasses = ["docitem-8", "docitem-13", "docitem-14", "docitem-15"];
   const parts = [];
   let reachedRoleSign = false;
+  // Khối chữ ký đôi khi bị gắn class docitem-8 (class của phần đầu/quốc hiệu) thay vì
+  // docitem-9, vd Luật 59/2026/QH16: "…thông qua ngày… CHỦ TỊCH QUỐC HỘI / Trần Thanh Mẫn".
+  // docitem-8 nằm SAU nội dung -> coi như docitem-9, không thì mất chức vụ người ký.
+  let lateSignEl = null;
   body.children().each((_, el) => {
     const cls = $(el).attr("class") || "";
-    if (/\bdocitem-9\b/.test(cls) || el === appendixPlan.startEl) reachedRoleSign = true;
+    if (!reachedRoleSign && parts.length && /\bdocitem-8\b/.test(cls)) lateSignEl = el;
+    if (/\bdocitem-9\b/.test(cls) || el === appendixPlan.startEl || lateSignEl) reachedRoleSign = true;
     if (reachedRoleSign) return;
     if (!nonContentClasses.some((c) => new RegExp(`\\b${c}\\b`).test(cls))) {
       const t = innerText($, el);
@@ -142,6 +147,7 @@ function parseDetail(html) {
   let roleSign = "";
   const d9 = body.children(".docitem-9").first();
   if (d9.length) roleSign = innerText($, d9);
+  else if (lateSignEl) roleSign = innerText($, lateSignEl);
 
   // ─── Bảng thông tin (.div-table) — chỉ số hàng khớp y hệt bản gốc ───────────
   const table = $(".div-table").first();

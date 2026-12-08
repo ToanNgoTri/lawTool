@@ -554,6 +554,21 @@ function convertPartOne(contentInputText) {
   return b13;
 }
 
+// Vị trí đầu dòng ĐẦU TIÊN bắt đầu bằng chữ `heading` (không phân biệt hoa/thường).
+// Thay cho regex `(.*\n)*(?=heading)` cờ g trước đây: nó thử lại ở MỌI vị trí, mỗi
+// lần quét tới cuối văn bản rồi lùi từng dòng -> O(n²); văn bản dài (Luật Ngân sách
+// nhà nước 59/2026/QH16, ~232k ký tự) làm processLaw treo quá timeout.
+function lineStartIndex(text, heading) {
+  const esc = String(heading).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`^${esc}`, "im").exec(text);
+  return m ? m.index : -1;
+}
+// Bỏ phần mở đầu: giữ từ dòng tiêu đề đầu tiên (Phần/Chương/Điều 1) trở đi.
+function sliceFromLine(text, heading) {
+  const at = lineStartIndex(text, heading);
+  return at >= 0 ? text.slice(at) : text;
+}
+
 function convertPartTwo(partOne, nameSign) {
   let b14 = "";
 
@@ -576,10 +591,7 @@ function convertPartTwo(partOne, nameSign) {
       let firstSection = partOne.match(/^(Phần|PHẦN)\s(THỨ|[IVXLC]+(?=[\s:.]|$)|1).*/im)[0];
 
       // lawRelatedText = b14.match(new RegExp(`(.*\\n)*(?=${firstSection})\\b`, "img"))[0]
-      b14 = partOne.replace(
-        new RegExp(`(.*\\n)*(?=${firstSection})\\b`, "img"),
-        "",
-      );
+      b14 = sliceFromLine(partOne, firstSection);
       // console.log("b14b", b14);
 
       break;
@@ -588,10 +600,7 @@ function convertPartTwo(partOne, nameSign) {
       // console.log(partOne);
 
       // lawRelatedText = b14.match(new RegExp(`(.*\\n)*(?=${firstChapter})`, "img"))[0]
-      b14 = partOne.replace(
-        new RegExp(`(.*\\n)*(?=${firstChapter})`, "img"),
-        "",
-      );
+      b14 = sliceFromLine(partOne, firstChapter);
       // console.log("b14c", b14);
 
       break;
@@ -603,10 +612,7 @@ function convertPartTwo(partOne, nameSign) {
       // console.log('firstArticle',firstArticle);
 
       // lawRelatedText = partOne.match(new RegExp(`(.*\\n)*(?=${firstArticle})`, "img"))[0]
-      b14 = partOne.replace(
-        new RegExp(`(.*\\n)*(?=${firstArticle})`, "img"),
-        "",
-      );
+      b14 = sliceFromLine(partOne, firstArticle);
       // console.log("b14d", b14);
 
       break;
@@ -618,9 +624,9 @@ function convertPartTwo(partOne, nameSign) {
   // console.log("b14", b14);
 
   // console.log("b14.match(/.{1,30}/)[0]", b14.match(/.{1,30}/)[0]);
-  let introduceText = partOne.match(
-    new RegExp(`(.*\n)*(?=${b14.match(/.{1,30}/)[0]})`, "img"),
-  )[0];
+  // Phần mở đầu (trước thân văn bản) -> convertBareTextInfo dò trích yếu "ban hành …".
+  const bodyAt = lineStartIndex(partOne, b14.match(/.{1,30}/)[0]);
+  let introduceText = bodyAt >= 0 ? partOne.slice(0, bodyAt) : "";
   // console.log('a',a);
 
   let b15 = b14;

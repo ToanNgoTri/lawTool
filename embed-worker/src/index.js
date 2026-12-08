@@ -11,7 +11,8 @@
 //
 // Gói free 10.000 neuron/ngày chia hai phần (đếm trong KV LLM_USAGE):
 //   - LLM tối đa LLM_NEURON_CAP (9000). Vượt -> 429 "llm_quota", askLawAI chuyển sang OpenRouter.
-//   - Embedding KHÔNG giới hạn (người dùng chốt 2026-12-07); vẫn tự đếm để hiện ở /v1/usage.
+//   - Embedding KHÔNG giới hạn (người dùng chốt 2026-12-07); khi đó KHÔNG tự đếm trong KV (gói free
+//     KV chỉ 1.000 lượt ghi/ngày) -> số embed hôm nay chỉ có ở GraphQL Analytics của /v1/usage.
 //     Đặt EMBED_NEURON_CAP > 0 nếu muốn chặn lại (vượt -> 429 "embed_quota").
 //
 // Bảo vệ bằng header `x-key` = secret API_KEY (wrangler secret put API_KEY).
@@ -69,8 +70,11 @@ async function embed(body, path, env, ctx) {
   if (texts.length === 0) return json({ error: "thiếu input/prompt" }, 400);
 
   const day = today();
-  const used = await usedToday(env, day, "embed");
   const limit = embedCap(env);
+  // Không giới hạn (cap 0) -> KHÔNG đọc/ghi KV: gói free KV chỉ 1.000 lượt ghi/ngày, mỗi
+  // request embed 1 lượt ghi thì push vài luật là hết ("reached tier limit of 1000 put
+  // operations"). Số neuron embed hôm nay xem ở /v1/usage (GraphQL Analytics).
+  const used = limit > 0 ? await usedToday(env, day, "embed") : 0;
   if (limit > 0 && used >= limit) {
     return json(
       { error: `embed_quota: bge-m3 đã dùng ${Math.round(used)}/${limit} neuron hôm nay, mở lại lúc 07:00 (giờ VN)`, code: "embed_quota" },
@@ -82,10 +86,12 @@ async function embed(body, path, env, ctx) {
     const out = await env.AI.run(EMBED_MODEL, { text: texts });
     const embeddings = out.data;
     // Tự đếm neuron embedding để chặn ở EMBED_NEURON_CAP.
-    const chars = texts.reduce((t, x) => t + x.length, 0);
-    ctx?.waitUntil(
-      addUsage(env, day, (chars / EMBED_CHARS_PER_TOKEN / 1e6) * EMBED_NEURON_PER_M, "embed"),
-    );
+    if (limit > 0) {
+      const chars = texts.reduce((t, x) => t + x.length, 0);
+      ctx?.waitUntil(
+        addUsage(env, day, (chars / EMBED_CHARS_PER_TOKEN / 1e6) * EMBED_NEURON_PER_M, "embed"),
+      );
+    }
     if (legacy) return json({ embedding: embeddings[0] });
     return json({ model: "bge-m3", embeddings });
   } catch (e) {
@@ -266,8 +272,13 @@ async function addUsage(env, day, n, kind = "llm") {
   if (!env.LLM_USAGE || !(n > 0)) return;
   // Đọc-cộng-ghi: có thể hụt chút khi nhiều request cùng lúc, chấp nhận được với lưu lượng hiện tại.
   const key = `${kind}:${day}`;
-  const cur = Number(await env.LLM_USAGE.get(key)) || 0;
-  await env.LLM_USAGE.put(key, String(cur + n), { expirationTtl: 3 * 86400 });
+  try {
+    const cur = Number(await env.LLM_USAGE.get(key)) || 0;
+    await env.LLM_USAGE.put(key, String(cur + n), { expirationTtl: 3 * 86400 });
+  } catch (e) {
+    // Hết lượt ghi KV trong ngày -> chỉ mất số tự đếm, không làm hỏng request.
+    console.warn("addUsage KV:", errMsg(e));
+  }
 }
 
 function errMsg(e) {

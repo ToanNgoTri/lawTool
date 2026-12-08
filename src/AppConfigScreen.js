@@ -238,6 +238,92 @@ function ConfigCard({ doc, onSaved, onDeleted }) {
   );
 }
 
+// ── Lượt AI Premium miễn phí của lawMachine: doc _id 'aiQuota' { mode, total } ──
+// App đọc qua /appConfig (field aiQuota) mỗi lần mở / quay lại app.
+//   daily   = mỗi ngày `total` lượt (theo giờ máy, sang ngày mới đếm lại)
+//   install = chỉ `total` lượt đầu tiên sau khi cài app, dùng hết là thôi
+//   total 0 = tắt lượt Premium miễn phí (chỉ dùng model :free)
+// Lượt chỉ bị trừ khi câu trả lời về xong và có nội dung (không tính lỗi / "Không tìm thấy").
+const QUOTA_ID = "aiQuota";
+const QUOTA_MODES = [
+  { key: "daily", label: "Mỗi ngày" },
+  { key: "install", label: "Chỉ sau khi cài" },
+];
+
+function AiQuotaCard({ doc, onSaved }) {
+  const [mode, setMode] = useState(doc?.mode === "install" ? "install" : "daily");
+  const [total, setTotal] = useState(doc?.total != null ? String(doc.total) : "3");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+
+  async function save() {
+    setError("");
+    setMsg("");
+    const n = Number(total.trim());
+    if (total.trim() === "" || !Number.isInteger(n) || n < 0) {
+      setError("Số lượt phải là số nguyên ≥ 0");
+      return;
+    }
+    setBusy(true);
+    try {
+      const saved = await saveAppConfig(QUOTA_ID, { mode, total: n });
+      setMsg("✓ Đã lưu — app nhận khi mở lại / quay lại app");
+      onSaved(saved);
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const n = Number(total);
+  const summary =
+    !Number.isInteger(n) || n < 0
+      ? ""
+      : n === 0
+      ? "Tắt: người dùng Free chỉ dùng model miễn phí"
+      : mode === "install"
+      ? `${n} lượt Premium đầu tiên sau khi cài, hết là thôi`
+      : `${n} lượt Premium mỗi ngày`;
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardHead}>
+        <Text style={styles.docId}>Lượt AI Premium miễn phí</Text>
+        <Text style={styles.sub}>{QUOTA_ID}</Text>
+      </View>
+      <View style={styles.types}>
+        {QUOTA_MODES.map((m) => (
+          <TouchableOpacity
+            key={m.key}
+            style={[styles.typeBtn, mode === m.key && styles.typeBtnOn]}
+            onPress={() => setMode(m.key)}
+          >
+            <Text style={[styles.typeText, mode === m.key && styles.typeTextOn]}>{m.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <TextInput
+        style={styles.valueInput}
+        value={total}
+        onChangeText={setTotal}
+        keyboardType="number-pad"
+        placeholder="Số lượt (0 = tắt)"
+        placeholderTextColor="#666"
+      />
+      {!!summary && <Text style={styles.sub}>{summary}</Text>}
+      {!!error && <Text style={styles.error}>Lỗi: {error}</Text>}
+      {!!msg && <Text style={styles.ok}>{msg}</Text>}
+      <View style={styles.actions}>
+        <TouchableOpacity style={[styles.saveBtn, busy && styles.saveBtnOff]} onPress={save} disabled={busy}>
+          <Text style={styles.saveText}>{busy ? "Đang lưu..." : "Lưu"}</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
 export default function AppConfigScreen({ onBack }) {
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -299,7 +385,21 @@ export default function AppConfigScreen({ onBack }) {
         {loading && <ActivityIndicator color="#4CAF50" style={{ margin: 12 }} />}
         {!!error && <Text style={styles.error}>Lỗi: {error}</Text>}
 
-        {docs.map((d) => (
+        {!loading && !error && (
+          <AiQuotaCard
+            key={`${version}:quota`}
+            doc={docs.find((d) => d._id === QUOTA_ID)}
+            onSaved={(saved) =>
+              setDocs((prev) =>
+                prev.some((x) => x._id === QUOTA_ID)
+                  ? prev.map((x) => (x._id === QUOTA_ID ? saved : x))
+                  : [...prev, saved],
+              )
+            }
+          />
+        )}
+
+        {docs.filter((d) => d._id !== QUOTA_ID).map((d) => (
           <ConfigCard
             key={`${version}:${d._id}`}
             doc={d}

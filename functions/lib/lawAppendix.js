@@ -246,6 +246,9 @@ const HEADINGS = [
   { level: 3, label: "Mục", re: /^mục\s+([IVXLC]+|\d+)(?=[\s.:]|$)[.:]?\s*(.*)$/iu },
   // biểu mẫu: cấp dưới Mục (mẫu hay nằm trong Phần/Chương của phụ lục; trong mẫu
   // hiếm khi có Phần/Chương/Mục). Tên mẫu là dòng HOA ngay sau ("ĐƠN ĐĂNG KÝ …").
+  // "QUY TRÌNH 01: GIÁM ĐỊNH …" (TT 184, 185/2026/TT-BCA): mỗi quy trình có Điều 1…
+  // riêng -> phải là đề mục, không thì Điều của mọi quy trình dàn phẳng lẫn nhau.
+  { level: 4, label: "Quy trình", re: /^quy\s+trình\s+(?:số\s+)?(\d+[a-zđ]*)(?=[\s.:]|$)[.:]?\s*(.*)$/iu },
   { level: 4, label: "Mẫu số", re: /^m[ẫa]u\s*s[ốo]\s+(\d+[a-zđ]*(?:[.\-/]\d+[a-zđ]*)*)(?=[\s.:]|$)[.:]?\s*(.*)$/iu },
 ];
 const ARTICLE_RE = /^(Điều|Ðiều)\s+(\d+[a-zđ]*)(?=[\s.:]|$)[.:]?\s*(.*)$/iu;
@@ -352,12 +355,28 @@ function planAppendixBlocks($, body, innerText) {
     start = first - 1;
   }
   const after = children.slice(start + 1);
-  const blocks = after.map((el, idx) => ({
-    idx,
-    cls: $(el).attr("class") || "",
-    text: innerText($, el).slice(0, 1500),
-    hasTable: $(el).find("table").length > 0,
-  }));
+  const blocks = after.map((el, idx) => {
+    const cls = $(el).attr("class") || "";
+    // khối "Phụ lục đính kèm / Tải về" cuối trang: không phải nội dung
+    if (/\bdownload-files\b/.test(cls)) return { idx, cls, text: "", hasTable: false };
+    // Đầu khối phụ lục hay là nút "Tải biểu mẫu" + bảng (cơ quan | quốc hiệu) rồi
+    // mới tới "PHỤ LỤC I…" (vd 184, 185/2026/TT-BCA) -> xét dòng đầu trên bản
+    // đã bỏ 2 thứ đó, không thì tiêu đề phụ lục không được nhận ra (dồn mọi phụ
+    // lục vào 1) hoặc cả khối tiêu đề bị coi là khối quốc hiệu mà xoá.
+    const $c = $(el).clone();
+    $c.find(".document-tip, .div-taibieumau").remove();
+    let stripped = false;
+    $c.find("table").each((_, t) => {
+      if (isNationalHeaderTable($, t)) {
+        $(t).remove();
+        stripped = true;
+      }
+    });
+    let text = innerText($, $c).slice(0, 1500);
+    // khối CHỈ có bảng quốc hiệu: giữ text gốc để planAppendix xoá như khối đầu văn bản
+    if (stripped && !cleanLines(text).length) text = innerText($, el).slice(0, 1500);
+    return { idx, cls, text, hasTable: $c.find("table").length > 0 };
+  });
   const plan = planAppendix(blocks);
   plan.remove.forEach((i) => $(after[i]).remove());
   // Bảng dàn trang có quốc hiệu (đầu văn bản / bìa QCVN trong phụ lục): bỏ NGAY,

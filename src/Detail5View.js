@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Platform,
   Dimensions,
+  Linking,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { suggestByIds } from "./api";
@@ -75,6 +76,8 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
 
   const [tittleArray, setTittleArray] = useState([]); // section cao nhất (phần thứ / chương)
   const [tittleArray2, setTittleArray2] = useState([]); // chương khi có 'phần thứ...'
+  // đề mục BÊN TRONG phụ lục (Chương / Quy trình / Mẫu số…) đang thu gọn — id `p-i-…`
+  const [appendixClosed, setAppendixClosed] = useState([]);
   const [modalStatus, setModalStatus] = useState(false);
 
   const insets = useSafeAreaInsets();
@@ -156,18 +159,6 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
   }
 
   TopUnitCount = Content && Content.length;
-
-  // Văn bản chính có Chương/Phần (cùng regex với vòng vẽ Content.map) -> phụ lục
-  // thu gọn được như Chương; chỉ có Điều -> phụ lục luôn mở (renderAppendix).
-  const chapterMode = Content.some((item) => {
-    const k = item && Object.keys(item)[0];
-    return (
-      typeof k === "string" &&
-      !isAppendixKey(k) &&
-      (/^(phần\s+(thứ|[ivx]|\d).*)|^chương .*/im.test(k) ||
-        /^(V|I|X|A|B|C|D|E|F|G|H|I|J|K|L|M|N|O|P|Q|R|S|T|U|V|W|X|Y|Z)*\./.test(k))
-    );
-  });
 
   function Shrink() {
     for (let b = 0; b <= TopUnitCount - 1; b++) {
@@ -275,14 +266,15 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
   }
 
   // ─── Phụ lục / văn bản kèm theo (lawAppendix.js) — giống lawMachine Detail5 ───
-  //  - Văn bản chính có Chương/Phần: tiêu đề phụ lục thu gọn được như Chương.
-  //  - Văn bản chính chỉ có Điều: tiêu đề không nhấn được, luôn mở.
-  //  - Chương bên trong phụ lục: nhãn tĩnh, không thu gọn.
+  //  - Tiêu đề phụ lục LUÔN thu gọn/mở được, dù văn bản chính có Chương/Phần hay
+  //    chỉ có Điều (tittleArray theo chỉ số i).
+  //  - Đề mục bên trong phụ lục (Phần/Chương/Mục/Quy trình/Mẫu số) cũng thu gọn
+  //    được từng cái (appendixClosed), mặc định mở.
   // KHÔNG đổi onlyArticle ở đây (nếu không nút thu gọn sẽ hiện ở văn bản chỉ có Điều).
-  function renderAppendix(key, i, collapsible) {
+  function renderAppendix(key, i) {
     const rawTitle = Object.keys(key)[0];
     const { badge, name, sub } = parseAppendixTitle(rawTitle);
-    const open = !collapsible || !tittleArray.includes(i);
+    const open = !tittleArray.includes(i);
     const header = (
       <View style={styles.appendixHeader}>
         <Text style={styles.appendixBadge}>{badge}</Text>
@@ -292,26 +284,34 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
     );
     return (
       <>
-        {collapsible ? <TouchableOpacity onPress={() => collapse(i)}>{header}</TouchableOpacity> : header}
-        <View style={[styles.appendixBody, !open && styles.content]}>{renderAppendixItems(key[rawTitle])}</View>
+        <TouchableOpacity onPress={() => collapse(i)}>{header}</TouchableOpacity>
+        <View style={[styles.appendixBody, !open && styles.content]}>{renderAppendixItems(key[rawTitle], `p-${i}-`)}</View>
       </>
     );
   }
 
-  function renderAppendixItems(items) {
+  function renderAppendixItems(items, path) {
     if (!Array.isArray(items)) return renderClauses(getClauses(items));
     return items.map((item, j) => {
       if (!item || typeof item !== "object") return null;
       const title = Object.keys(item)[0];
       const value = item[title];
       if (Array.isArray(value)) {
-        // Chương / Mục… trong phụ lục: nhãn tĩnh, không thu gọn
+        // Chương / Quy trình / Mẫu số… trong phụ lục: nhấn để thu gọn / mở
+        const id = `${path}${j}`;
+        const groupOpen = !appendixClosed.includes(id);
         return (
           <View key={`ap${j}`}>
-            <Text selectable={true} style={styles.appendixChapter}>
-              {String(title).toUpperCase()}
-            </Text>
-            {renderAppendixItems(value)}
+            <TouchableOpacity
+              onPress={() =>
+                setAppendixClosed((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]))
+              }
+            >
+              <Text style={styles.appendixChapter}>
+                {String(title).toUpperCase()}
+              </Text>
+            </TouchableOpacity>
+            <View style={!groupOpen && styles.content}>{renderAppendixItems(value, `${id}-`)}</View>
           </View>
         );
       }
@@ -426,6 +426,31 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
 
   const isFullyCollapsed = TopUnitCount > 0 && tittleArray.length >= TopUnitCount;
 
+  // Phụ lục: có phụ lục thì luôn hiện nút thu gọn/mở tất cả (kể cả văn bản chỉ có
+  // Điều). Id mọi đề mục bên trong phụ lục (cùng cách đặt với renderAppendixItems)
+  // để "thu gọn tất cả" gập luôn từng Quy trình / Chương -> mở 1 phụ lục ra thấy
+  // ngay danh sách quy trình.
+  const hasAppendix = Content.some((item) => item && isAppendixKey(Object.keys(item)[0]));
+  function appendixGroupIds() {
+    const ids = [];
+    const walk = (items, path) => {
+      if (!Array.isArray(items)) return;
+      items.forEach((item, j) => {
+        if (!item || typeof item !== "object") return;
+        const value = item[Object.keys(item)[0]];
+        if (Array.isArray(value)) {
+          ids.push(`${path}${j}`);
+          walk(value, `${path}${j}-`);
+        }
+      });
+    };
+    Content.forEach((item, i) => {
+      const k = item && Object.keys(item)[0];
+      if (isAppendixKey(k)) walk(item[k], `p-${i}-`);
+    });
+    return ids;
+  }
+
   // dd/mm/yyyy có số 0 đứng trước như lawMachine Detail5 (formatDateVN). Tự pad
   // thay vì Intl/toLocaleDateString vì Intl của Hermes (Android) không chắc có "2-digit".
   const infoDate = (d) => {
@@ -505,7 +530,6 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
               backgroundColor: "#FFF3CD",
               paddingHorizontal: 12,
               paddingVertical: 6,
-              marginTop: insets.top,
               zIndex: 99,
             }}
           >
@@ -515,7 +539,8 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
           </View>
         )}
 
-        {pushing && <PushProgressBar p={pushProgress} marginTop={exists ? 0 : insets.top} />}
+        {/* sát ngay dưới thanh xanh: thanh trên không còn đệm insets.top */}
+        {pushing && <PushProgressBar p={pushProgress} />}
 
         {Boolean(Content.length) ? (
           <View
@@ -532,7 +557,7 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
               {Content &&
                 Content.map((key, i) => {
                   if (isAppendixKey(Object.keys(key)[0])) {
-                    return <View key={`${i}Main`}>{renderAppendix(key, i, chapterMode)}</View>;
+                    return <View key={`${i}Main`}>{renderAppendix(key, i)}</View>;
                   }
                   return (
                     <View key={`${i}Main`}>
@@ -578,16 +603,18 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
             bottom: 0,
           }}
         >
-          {!onlyArticle && (
+          {(!onlyArticle || hasAppendix) && (
             <TouchableOpacity
               style={styles.tab}
               onPress={() => {
                 if (isFullyCollapsed) {
                   setTittleArray([]);
                   setTittleArray2([]);
+                  setAppendixClosed([]);
                 } else {
                   setTittleArray([]);
                   Shrink();
+                  setAppendixClosed(appendixGroupIds());
                 }
               }}
             >
@@ -804,8 +831,14 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
                           // Chưa có (thường) hiển thị trước, đã có (in đậm) xuống dưới —
                           // giữ thứ tự như bản cũ (value 0 lên đầu).
                           items.sort((a, b) => Number(a.exists) - Number(b.exists));
-                          return items.map(({ key, exists, name }, i) => (
-                            <View key={`${i}lawRelated`}>
+                          // Chưa có trong CSDL: nhấn -> mở trình duyệt tìm đúng tên đó
+                          // trên Google (thử xem văn bản có ở đâu để thêm vào).
+                          const searchWeb = (q) =>
+                            Linking.openURL(
+                              `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+                            ).catch(() => {});
+                          return items.map(({ key, exists, name }, i) => {
+                            const label = (
                               <Text
                                 style={{
                                   ...styles.ModalInfoContentLawRelated,
@@ -818,9 +851,17 @@ export default function Detail5View({ content, info, tables, onBack, onReload, o
                                 }}
                               >
                                 {exists && name ? `- ${key}: ${name}` : `- ${key}`}
+                                {!exists && <Text style={styles.searchWebHint}>  🔍 tìm trên web</Text>}
                               </Text>
-                            </View>
-                          ));
+                            );
+                            return exists ? (
+                              <View key={`${i}lawRelated`}>{label}</View>
+                            ) : (
+                              <TouchableOpacity key={`${i}lawRelated`} onPress={() => searchWeb(key)}>
+                                {label}
+                              </TouchableOpacity>
+                            );
+                          });
                         })()}
                     </View>
                   </View>
@@ -905,7 +946,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 8,
     paddingHorizontal: 10,
-    marginTop: 12,
+    // sát phần trên như các Chương (giống lawMachine)
     marginBottom: 1,
   },
   appendixBadge: {
@@ -929,8 +970,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#E0F2F1",
     paddingVertical: 6,
     paddingHorizontal: 10,
-    marginTop: 8,
+    // các Quy trình / Chương trong phụ lục nằm sát nhau (thu gọn không bị hở)
+    marginBottom: 1,
   },
+  searchWebHint: { color: "#1565C0", fontStyle: "normal", fontSize: 12 },
   empty: { color: "#C62828", textAlign: "center", marginTop: 80 },
   functionTab: {
     position: "absolute",

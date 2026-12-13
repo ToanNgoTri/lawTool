@@ -19,6 +19,7 @@ const { MongoClient } = require("mongodb");
 const scrape = require("./lib/scrape");
 const convert = require("./lib/convert");
 const pipeline = require("./lib/pipeline");
+const { missingLawInfo } = require("./lib/lawInfoCheck");
 const { pruneTables, stripTableMarks } = require("./lib/lawTables");
 
 // Chuỗi kết nối Mongo đọc từ .env — KHÔNG hardcode để tránh lộ trên GitHub.
@@ -243,6 +244,11 @@ exports.pushLaw = onRequest(
       const tables = pruneTables(req.body?.tables, data);
       if (!lawInfo || !data || !fullText) {
         return res.status(400).json({ success: false, error: "Thiếu lawInfo/data/fullText" });
+      }
+      // Thiếu thông tin cơ bản (người ký, chức vụ, số hiệu…) -> từ chối (lib/lawInfoCheck.js)
+      const thieu = missingLawInfo(lawInfo);
+      if (thieu.length) {
+        return res.status(400).json({ success: false, error: `Thiếu thông tin: ${thieu.join("; ")}` });
       }
 
       // GIỮ date dạng CHUỖI ISO (khớp data hiện có, vd "2024-11-10T17:00:00.000Z").

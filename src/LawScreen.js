@@ -17,6 +17,7 @@ import { scrapeLaw, processLaw, pushLaw, checkExists, getPushProgress, newJobId 
 import Detail5View from "./Detail5View";
 import { syncEditedTables } from "./lawTables";
 import { loadLaw, saveLaw, saveLawResult, clearLaw } from "./session";
+import { missingLawInfo } from "./lawInfoCheck";
 
 const FIELDS = [
   { key: "lawNumber", label: "lawNumber" },
@@ -316,6 +317,16 @@ export default function LawScreen({ url, onBack, onPushed }) {
     : "";
 
   function confirmPush() {
+    // Thiếu thông tin cơ bản (người ký, chức vụ, số hiệu…) -> CHẶN hẳn, không có
+    // "Vẫn push": văn bản lên thiếu những trường này là hỏng ở lawMachine.
+    const thieu = missingLawInfo(mergedInfo());
+    if (thieu.length) {
+      Alert.alert(
+        "Không push được — thiếu thông tin",
+        `Chưa có:\n• ${thieu.join("\n• ")}\n\nĐiền vào các ô ở màn sửa (nhập tay hoặc sửa khối chữ ký gốc rồi convert lại) rồi push.`,
+      );
+      return;
+    }
     // văn bản dở dang hỏi trước, rồi mới tới thiếu phụ lục
     if (dangCapNhat) {
       Alert.alert(
@@ -334,7 +345,7 @@ export default function LawScreen({ url, onBack, onPushed }) {
 
   function hoiThieuPhuLuc() {
     if (!missingAppendix.length) {
-      runPush(false);
+      hoiThieuHieuLuc();
       return;
     }
     Alert.alert(
@@ -343,6 +354,25 @@ export default function LawScreen({ url, onBack, onPushed }) {
         "Nên đợi luatvietnam.vn cập nhật rồi bấm ↻ Lấy lại (hoặc tự thêm phụ lục). Push bây giờ văn bản sẽ thiếu phụ lục.",
       [
         { text: "Đợi", style: "cancel" },
+        { text: "Vẫn push", style: "destructive", onPress: hoiThieuHieuLuc },
+      ],
+    );
+  }
+
+  // Ngày hiệu lực trống: hay gặp ở văn bản hiệu lực theo văn bản khác / ngày bỏ
+  // trống (functions/lib/lawDayActive.js không đoán) -> hỏi, công văn vẫn push được.
+  function hoiThieuHieuLuc() {
+    const info = mergedInfo();
+    const da = info && String(info.lawDayActive || "").trim();
+    if (da && !isNaN(new Date(da).getTime())) {
+      runPush(false);
+      return;
+    }
+    Alert.alert(
+      "Chưa có ngày hiệu lực",
+      "Không tự xác định được ngày hiệu lực (văn bản có thể hiệu lực theo văn bản khác hoặc để trống ngày). Nên nhập ở ô lawDayActive trước khi push.",
+      [
+        { text: "Nhập", style: "cancel" },
         { text: "Vẫn push", style: "destructive", onPress: () => runPush(false) },
       ],
     );

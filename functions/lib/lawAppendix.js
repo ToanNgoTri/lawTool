@@ -51,6 +51,10 @@ function cleanLines(text) {
     .filter((l) => l && !NOISE_LINE_RE.test(l));
 }
 
+// "Phụ lục", "Phụ lục II", "Phụ lục số 3a", "Phụ lục A" (chữ cái IN HOA: phụ lục kiểu
+// tiêu chuẩn — TT 217/2026/TT-BQP có Phụ lục A, B, C, D) — cả dòng chỉ có vậy.
+const PL_ONLY_RE = /^[Pp][Hh][ỤụUu]\s*[Ll][ỤụUu][Cc](?:\s+(?:[Ss][Ốố]\s+)?(?:[IVXLC]+|\d+[a-zđ]*|[A-ZĐ]))?\.?\s*$/u;
+
 // Tách tên phụ lục ở đầu khối tiêu đề. Tên gồm các dòng tới hết cụm
 // "(Ban hành) kèm theo …)"; không có cụm đó thì lấy dòng đầu (+ dòng 2 nếu dòng
 // đầu chỉ là "Phụ lục I").
@@ -65,8 +69,11 @@ function splitAppendixTitle(text) {
       end = j;
       if (/\)\s*$/.test(lines[j])) break;
     }
-  } else if (/^ph[ụu]\s*l[ụu]c\s*[IVXLC\d]*\.?\s*$/i.test(lines[0]) && lines[1]) {
+  } else if (PL_ONLY_RE.test(lines[0]) && lines[1]) {
+    // "Phụ lục A" / "Phụ lục II" đứng riêng 1 dòng → ghép dòng tên phía dưới, cả các
+    // dòng nối tiếp viết thường ("… môn học" / "cho sinh viên …" — TT 217/2026/TT-BQP)
     end = 1;
+    while (end + 1 < Math.min(lines.length, 5) && /^[a-zà-ỹđ]/u.test(lines[end + 1])) end++;
   } else {
     end = 0;
   }
@@ -96,10 +103,19 @@ function planAppendix(blocks) {
 
   for (const b of blocks || []) {
     const cls = b.cls || "";
-    if (/\bdocitem-(8|9)\b/.test(cls)) continue; // quốc hiệu / nơi nhận
+    if (/\bdocitem-9\b/.test(cls)) continue; // nơi nhận
     const lines = cleanLines(b.text);
     if (!lines.length) continue;
     const head = lines[0];
+    // docitem-8 thường chỉ là quốc hiệu đầu phụ lục — trừ khi chung khối có luôn tên
+    // phụ lục ("CHƯƠNG TRÌNH … (Kèm theo Thông tư …)", TT 107/2026/TT-BGDĐT): bỏ
+    // khối thì phụ lục mất tên, chỉ còn "Phụ lục"
+    if (
+      /\bdocitem-8\b/.test(cls) &&
+      !SECTION_HEAD_RE.test(head) &&
+      !lines.slice(0, 6).some((l) => /^\(.*kèm theo/iu.test(l))
+    )
+      continue;
 
     // biểu mẫu: xét TRƯỚC khối quốc hiệu — khối "Mẫu số 01" ngắn có bảng
     // cơ quan + quốc hiệu ở đầu, không được coi là khối đầu văn bản mà bỏ
@@ -119,6 +135,7 @@ function planAppendix(blocks) {
 
     const isInner = INNER_HEAD_RE.test(head);
     const isHead =
+      /\bdocitem-8\b/.test(cls) ||
       SECTION_HEAD_RE.test(head) ||
       /\bdocitem-13\b/.test(cls) ||
       (/\bdocitem-1\b/.test(cls) && !isInner);

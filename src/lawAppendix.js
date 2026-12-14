@@ -21,8 +21,12 @@ export function parseAppendixTitle(key) {
   const m = title.match(/^(.*?)\s*(\(.*)$/);
   const head = m && m[1] ? m[1] : title;
   const sub = m && m[1] ? m[2] : "";
-  // số hiệu phụ lục phải đứng riêng (không nuốt chữ "C" của "CÁC …")
-  const pl = head.match(/^(ph[ụu]\s*l[ụu]c(?:\s+[IVXLC\d]+(?=[\s.]|$))?)\.?\s*(.*)$/iu);
+  // số hiệu phụ lục phải đứng riêng (không nuốt chữ "C" của "CÁC …"): số La Mã, số
+  // (3a), hoặc 1 chữ cái IN HOA kiểu tiêu chuẩn "Phụ lục A/B/D" (TT 217/2026/TT-BQP)
+  // — chữ cái so phân biệt hoa thường nên "Phụ lục và …" không bị nhận nhầm.
+  const pl = head.match(
+    /^([Pp][Hh][ỤụUu]\s*[Ll][ỤụUu][Cc](?:\s+(?:[IVXLC]+|\d+[a-zđ]*|[A-ZĐ])(?=[\s.]|$))?)\.?\s*(.*)$/u,
+  );
   if (pl) {
     return {
       badge: pl[1].toUpperCase(),

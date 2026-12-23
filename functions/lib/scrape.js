@@ -154,6 +154,28 @@ function parseDetail(html) {
   const cell = (tr, td) =>
     cellText($, table.find(`tr:nth-child(${tr}) td:nth-child(${td})`).first());
 
+  // Đọc ô theo NHÃN (ô ngay sau ô "Người ký:", "Số hiệu:"…), không theo chỉ số:
+  // bảng VBHN khác bảng thường và đã đổi bố cục (12/2026 "Người ký" sang hàng 5,
+  // ô (3,4) cũ thành "Ngày đăng công báo" -> nameSign = "Đang cập nhật", kéo theo
+  // roleSign rỗng vì getRoleSign tìm chức vụ ngay trên tên người ký). Không thấy
+  // nhãn thì mới dùng chỉ số cũ.
+  const byLabel = (re) => {
+    let val = null;
+    table.find("td").each((_, td) => {
+      if (val !== null) return;
+      const label = $(td).clone().children().remove().end().text().replace(/\s+/g, " ").trim();
+      if (re.test(label)) {
+        const next = $(td).next("td");
+        if (next.length) val = cellText($, next);
+      }
+    });
+    return val;
+  };
+  const pick = (re, tr, td) => {
+    const v = byLabel(re);
+    return v !== null && v !== "" ? v : cell(tr, td);
+  };
+
   const isVBHN = /VBHN/.test(table.text());
   let lawNumber;
   let unitPublish;
@@ -162,18 +184,21 @@ function parseDetail(html) {
   let lawDaySign;
 
   if (isVBHN) {
-    lawNumber = cell(1, 2);
-    unitPublish = cell(2, 4);
-    lawKind = cell(2, 2);
-    nameSign = cell(3, 4);
-    lawDaySign = cell(1, 4);
+    lawNumber = pick(/^Số hiệu:?$/i, 1, 2);
+    unitPublish = pick(/^Cơ quan (hợp nhất|ban hành):?$/i, 2, 4);
+    lawKind = pick(/^Loại văn bản:?$/i, 2, 2);
+    nameSign = pick(/^Người ký:?$/i, 5, 2);
+    lawDaySign = pick(/^Ngày (ký xác thực|ban hành):?/i, 1, 4);
   } else {
-    lawNumber = cell(2, 2);
-    unitPublish = cell(1, 2);
-    lawKind = cell(3, 2);
-    nameSign = cell(3, 4);
-    lawDaySign = cell(5, 2);
+    lawNumber = pick(/^Số hiệu:?$/i, 2, 2);
+    unitPublish = pick(/^Cơ quan ban hành:?$/i, 1, 2);
+    lawKind = pick(/^Loại văn bản:?$/i, 3, 2);
+    nameSign = pick(/^Người ký:?$/i, 3, 4);
+    lawDaySign = pick(/^Ngày ban hành:?/i, 5, 2);
   }
+  // Trang chưa cập nhật người ký -> để trống cho lawInfoCheck chặn push, không
+  // lưu chữ "Đang cập nhật" làm tên người ký.
+  if (/^đang cập nhật$/i.test(nameSign)) nameSign = "";
   lawNumber = lawNumber.replace(/(^ | $)/g, "");
   if (/^\d\//.test(lawNumber)) lawNumber = "0" + lawNumber;
 

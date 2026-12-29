@@ -65,7 +65,9 @@ function parseList(html) {
     const m1 = t.match(/((?<= )\d*\/\D+\-[^\s,.:"';{}”)]+)(?=\b)/);
     const year = t.match(/20\d{2}/);
     const m2 = t.match(/(\d+\/\d*\/\S+\-?[^ :"';{}”)]+)(?=\b)/);
-    if (m1 && year) key = `${m1[0]}(${year[0]})`;
+    // Tiêu đề có thể nhắc cả số hiệu văn bản khác ("Thông tư 14/2026/TT-BNG bãi bỏ
+    // Thông tư liên ngành 1665/TTLN-NG-…"): số của chính nó luôn đứng TRƯỚC.
+    if (m1 && year && !(m2 && m2.index < m1.index)) key = `${m1[0]}(${year[0]})`;
     else if (m2) key = m2[0];
     // Chuẩn hoá homoglyph (Cyrillic -> Latin) để khớp _id lúc dedup ở /check.
     content[normalizeLawKey(key)] = href;
@@ -291,8 +293,34 @@ function sanitizeListUrl(url) {
   return u.toString();
 }
 
+// Tiêu đề ghi số hiệu thiếu phần đuôi ("Văn bản hợp nhất 218/2026 VBHN Luật Bình đẳng
+// giới") -> key là cả câu, không khớp _id trong Mongo nên văn bản đã có vẫn hiện.
+// Mở trang chi tiết lấy số hiệu đầy đủ; hiếm gặp nên giới hạn số trang mỗi lần quét.
+const INCOMPLETE_NUMBER = /\s\d+\/\d{4}(\s|$)/;
+const MAX_RESOLVE = 10;
+
+async function resolveIncompleteKeys(content) {
+  const odd = Object.keys(content)
+    .filter((k) => /\s/.test(k) && INCOMPLETE_NUMBER.test(k))
+    .slice(0, MAX_RESOLVE);
+  if (!odd.length) return content;
+  const found = {};
+  await Promise.all(
+    odd.map(async (k) => {
+      try {
+        const n = normalizeLawKey((await scrapeDetail(content[k])).lawNumber.replace(/\s/g, ""));
+        if (/^\d+\/\d{4}\/\S+$/.test(n)) found[k] = n;
+      } catch {
+        // không đọc được trang chi tiết -> giữ key cũ, văn bản vẫn hiện
+      }
+    }),
+  );
+  // Dựng lại để giữ nguyên thứ tự danh sách.
+  return Object.fromEntries(Object.entries(content).map(([k, v]) => [found[k] || k, v]));
+}
+
 async function scrapeList(url) {
-  return parseList(await fetchHtml(sanitizeListUrl(url)));
+  return resolveIncompleteKeys(parseList(await fetchHtml(sanitizeListUrl(url))));
 }
 
 async function scrapeDetail(url) {
@@ -300,6 +328,7 @@ async function scrapeDetail(url) {
 }
 
 module.exports = {
+  resolveIncompleteKeys,
   scrapeList,
   scrapeDetail,
   parseList,

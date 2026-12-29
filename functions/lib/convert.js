@@ -451,7 +451,32 @@ function mergeLawIds(a, b) {
   return [...new Set([...(a || []), ...(b || [])])];
 }
 
-function RemoveNoOrder(array) {
+// Văn bản hợp nhất có Mục bị bãi bỏ ghi 1 dòng "Mục 5 (được bãi bỏ)", các Điều của
+// Mục đó không còn nên số Điều nhảy cóc (188/2026/VBHN-LQ-VPQH: Điều 19 -> 22).
+//  - bỏ dòng đó, không thì bước nối tên Mục nuốt luôn dòng "Chương V" ngay sau
+//  - trả số Điều đứng ngay sau để RemoveNoOrder không coi là Điều trích dẫn mà xoá
+const REPEALED_SECTION = /^Mục[^\S\n]+\S+[^\S\n]*\(?(được |bị )?bãi bỏ\)?\.?[^\S\n]*$/i;
+
+function dropRepealedSections(text) {
+  const jumpTo = new Set();
+  let pending = false;
+  const kept = text.split("\n").filter((line) => {
+    if (REPEALED_SECTION.test(line)) {
+      pending = true;
+      return false;
+    }
+    const m = pending && line.match(/^(Điều|Ðiều|Điều)\s+(\d+)/i);
+    if (m) {
+      jumpTo.add(parseInt(m[2]));
+      pending = false;
+    }
+    return true;
+  });
+  return { text: kept.join("\n"), jumpTo };
+}
+
+// jumpTo: các số Điều được phép nhảy tới (xem dropRepealedSections).
+function RemoveNoOrder(array, jumpTo = new Set()) {
   let prev;
   for (let l = 0; l < array.length; l++) {
     if (l == 0) {
@@ -459,7 +484,11 @@ function RemoveNoOrder(array) {
     }
 
     let current = parseInt(array[l].match(/(?<=(Điều|Điều)\s)\d+/gim)[0]);
-    if (current == prev || current == prev + 1) {
+    if (
+      current == prev ||
+      current == prev + 1 ||
+      (current > prev && jumpTo.has(current))
+    ) {
       prev = parseInt(array[l].match(/(?<=(Điều|Điều)\s)\d+/gim)[0]);
     } else {
       delete array[l];
@@ -977,7 +1006,9 @@ function convertContent(contentOutputText) {
 
   let i2 = i1.replace(/­/gm, "");
 
-  let i3 = i2.replace(/(?<=^Chương (V|I|X|\d)*)\./gim, "");
+  const { text: i2b, jumpTo } = dropRepealedSections(i2);
+
+  let i3 = i2b.replace(/(?<=^Chương (V|I|X|\d)*)\./gim, "");
 
   let i4;
 
@@ -1098,7 +1129,7 @@ function convertContent(contentOutputText) {
 
       // console.log('allArticle[a]',allArticle[a]);
 
-      allArticle[a] = RemoveNoOrder(allArticle[a]);
+      allArticle[a] = RemoveNoOrder(allArticle[a], jumpTo);
 
       let countArticle = allArticle[a].length;
 
@@ -1226,7 +1257,7 @@ function convertContent(contentOutputText) {
           data[a][sectionArray[a]][b] = {};
           data[a][sectionArray[a]][b][chapterArray[b]] = [];
 
-          articleArray = RemoveNoOrder(articleArray);
+          articleArray = RemoveNoOrder(articleArray, jumpTo);
 
           for (let c = 0; c < articleArray.length; c++) {
             let TemRexgexArticleA = articleArray[c];
@@ -1279,7 +1310,7 @@ function convertContent(contentOutputText) {
         data[a] = {};
         data[a][sectionArray[a]] = [];
 
-        articleArray = RemoveNoOrder(articleArray);
+        articleArray = RemoveNoOrder(articleArray, jumpTo);
         for (let b = 0; b < articleArray.length; b++) {
           // lỡ mà trong 'Điều ...' có dấu ngoặc ),( thì phải thêm \),\(
           // nếu không vì khi lấy nội dung của khoản sẽ bị lỗi
@@ -1336,7 +1367,7 @@ function convertContent(contentOutputText) {
     let point;
     let articleArray = i10.match(/^(Điều|Điều) \d+(.*)$/gim);
 
-    articleArray = RemoveNoOrder(articleArray);
+    articleArray = RemoveNoOrder(articleArray, jumpTo);
 
     for (let c = 0; c < articleArray.length; c++) {
       let TemRexgexArticleA = articleArray[c];
